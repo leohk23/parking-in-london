@@ -733,6 +733,7 @@ function showCoverage() {
       .then((index) => {
         if (!index?.updated) return;
         updatedDates[key] = index.updated;
+        if (index.sources) updatedDates.sources = index.sources;
         if ($('#info').open && $('#info-title')?.textContent === 'About the data') fill();
       })
       .catch(() => {});

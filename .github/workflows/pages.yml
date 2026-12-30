@@ -62,7 +62,8 @@ jobs:
           node scripts/build-osm-tiles.mjs "$RUNNER_TEMP/london.geojsonseq" data/osm
       # Harrow's, Enfield's, Redbridge's, Barking & Dagenham's and Waltham Forest's
       # yellow lines, bays and zone maps, which browsers can't read from the
-      # councils' servers. A council whose server is down is left out this week.
+      # councils' servers. A council whose server is down keeps its last
+      # published copy.
       - name: Copy council kerbside maps
         continue-on-error: true
         run: node scripts/build-kerb-tiles.mjs data

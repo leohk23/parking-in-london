@@ -4,6 +4,8 @@
 // street-lists.js, camden.js, bromley.js, perth-kinross.js and
 // scripts/build-kerb-tiles.mjs.
 
+import { KERB_LAYERS } from './sources/kerbside.js';
+
 // How each kind of data is kept up to date.
 const LIVE = 'Live from the council when you search';
 const COPIED = 'Copied at each update and every Monday';
@@ -62,18 +64,27 @@ export const KINDS = {
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/** A line for a council whose lines and bays weren't in the latest copy, because its server was down. */
+function late(name, updated, sources) {
+  const layer = KERB_LAYERS.find((l) => l.tiled && l.borough === name);
+  if (!layer || !updated || !sources || sources[layer.id] === updated) return '';
+  const date = sources[layer.id];
+  return `<div class="cov-late">${date ? `Lines and bays last copied ${esc(date)}: the council's server hasn't answered since.` : "Lines and bays are missing for now: the council's server isn't answering."}</div>`;
+}
+
 /**
  * The box's HTML. `updated` and `osmUpdated` are when the copied council data
- * and OpenStreetMap tiles were last refreshed; `search` is the last search's
+ * and OpenStreetMap tiles were last refreshed, and `sources` when each council's
+ * lines and bays were, by layer id; `search` is the last search's
  * { checkedAt, isNow, timing }; each shown when known.
  */
-export function coverageHtml({ updated, osmUpdated, search } = {}) {
+export function coverageHtml({ updated, sources, osmUpdated, search } = {}) {
   const covered = COVERAGE.filter(([, kinds]) => kinds.length).length;
   const row = ([name, kinds, from, how]) => {
     const chips = kinds.map((k) => `<span class="chip-kind ${k}">${KINDS[k][0]}</span>`).join('');
     return `<li class="${kinds.length ? '' : 'none'}">
       <div class="cov-head"><strong>${esc(name)}</strong>${chips || '<span class="chip-kind none">Not yet</span>'}</div>
-      <div class="cov-src">${esc(from)}${how ? ` · ${esc(how)}` : ''}</div>
+      <div class="cov-src">${esc(from)}${how ? ` · ${esc(how)}` : ''}</div>${late(name, updated, sources)}
     </li>`;
   };
   const rows = COVERAGE.map(row).join('');
