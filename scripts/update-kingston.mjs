@@ -170,7 +170,7 @@ export function buildStreets(pages) {
 export function parseCharges(html) {
   const body = text(mainContent(html));
   const header = body.search(/charge per hour/i);
-  const pieces = body.slice(header < 0 ? 0 : header + 'charge per hour'.length).split(/\s(\d{5})\s+£(\d+(?:\.\d{1,2})?)/);
+  const pieces = body.slice(header < 0 ? 0 : header + 'charge per hour'.length).split(/\s(\d{5,7})\s+£(\d+(?:\.\d{1,2})?)/);
   const rows = [];
   for (let i = 0; i + 2 < pieces.length; i += 3) {
     let area = pieces[i].trim();

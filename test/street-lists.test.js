@@ -207,6 +207,8 @@ test("Kingston's on-street charges: rates on zone streets, pay bays on New Malde
       '<tr><td>Brighton Road, St.James Road, Victoria Road</td><td>26520</td><td>£3</td></tr>' +
       '<tr><td>Church Road, Linden Crescent, Victoria Road</td><td>26544</td><td>£2.30</td></tr></table></main>',
   );
+  // Its location codes have had seven digits since late 2026.
+  assert.deepEqual(parseCharges('<main>Area Location code Charge per hour CPZ S, Central Area 6141573 £3 Ashdown Road, Fife Road 6141508 £3.90</main>').map((r) => [r.code, r.cost]), [['6141508', '£3.90/hr']]);
   // Area rows ("CPZ S, Central Area") can't be placed, so they're left out.
   assert.deepEqual(rows.map((r) => r.code), ['26525', '26516', '26520', '26544']);
   // The snapshot already has the charges; start from the zone pages alone.
