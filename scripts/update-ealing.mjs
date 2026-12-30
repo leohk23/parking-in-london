@@ -9,6 +9,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { get, text, saveList } from './council-pages.mjs';
+import { keepNewest, reuseList } from './published.mjs';
 import { normaliseName } from '../src/sources/street-lists.js';
 
 const SITE = 'https://www.ealing.gov.uk';
@@ -146,6 +147,7 @@ async function localities(streets) {
 }
 
 async function main() {
+  if (await reuseList('ealing', OUT)) return;
   const links = zoneLinks(await get(DIRECTORY));
   const pages = [];
   for (const link of links) {
@@ -160,8 +162,9 @@ async function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error(`Ealing list not updated: ${err.message}`);
+    await keepNewest('ealing', OUT);
     process.exit(1);
   });
 }

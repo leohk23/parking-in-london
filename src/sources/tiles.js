@@ -1,7 +1,7 @@
 // Data prebuilt into small tiles on this site each week, so searches don't wait
 // on slow servers, or on servers browsers can't read: OpenStreetMap
 // (scripts/build-osm-tiles.mjs) and councils' kerbside maps (build-kerb-tiles.mjs).
-// A folder holds index.json ({ updated, step, bbox, tiles }) and one file per
+// A folder holds index.json ({ updated, build?, step, bbox, tiles }) and one file per
 // tile, which `decode` turns into elements ({ e } by default), each tagged
 // { t, i } so that one crossing tile edges is kept once.
 
@@ -24,7 +24,7 @@ export async function loadTiles([s, w, n, e], { base, fetchImpl = fetch, whole =
     index.catch(() => indexes.delete(base));
     indexes.set(base, index);
   }
-  const { step, bbox, tiles, updated } = await indexes.get(base);
+  const { step, bbox, tiles, updated, build = updated } = await indexes.get(base);
   if (whole && (s < bbox[0] || w < bbox[1] || n > bbox[2] || e > bbox[3])) throw new Error(`outside the prebuilt ${name} area`);
 
   const keys = [];
@@ -35,7 +35,7 @@ export async function loadTiles([s, w, n, e], { base, fetchImpl = fetch, whole =
   }
   const loaded = await Promise.all(
     keys.map(async (key) => {
-      const res = await fetchImpl(`${base}${key}.json?v=${updated}`);
+      const res = await fetchImpl(`${base}${key}.json?v=${build}`);
       if (!res.ok) throw new Error(`${name} tile ${key} returned ${res.status}`);
       return decode(await res.json());
     }),

@@ -8,6 +8,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { get, text, saveList } from './council-pages.mjs';
+import { keepNewest, reuseList } from './published.mjs';
 import { normaliseName } from '../src/sources/street-lists.js';
 
 const SITE = 'https://www.kingston.gov.uk';
@@ -227,6 +228,15 @@ export function addCharges(streets, rows) {
 }
 
 async function main() {
+  if (await reuseList('kingston', OUT)) return;
+  // First, so that when this page has changed the 30 others aren't asked for.
+  const chargesPage = await get(CHARGES_PAGE);
+  const charges = parseCharges(chargesPage);
+  if (charges.length < 20) {
+    const body = text(mainContent(chargesPage));
+    throw new Error(`only ${charges.length} rows of charges: the page layout may have changed. It reads: "${body.slice(Math.max(0, body.indexOf('£') - 300)).slice(0, 700)}"`);
+  }
+  console.log(`${charges.length} rows of on-street charges.`);
   const links = new Set();
   for (let page = 0; page < 5; page++) {
     const found = zoneLinks(await get(`${DIRECTORY}?page=${page}`));
@@ -240,15 +250,13 @@ async function main() {
   }
   if (pages.length < 15) throw new Error(`only ${pages.length} zone pages: the site layout may have changed`);
   console.log(`${pages.length} zones: ${pages.map((p) => `${p.code} (${p.streets.length})`).join(', ')}`);
-  const charges = parseCharges(await get(CHARGES_PAGE));
-  if (charges.length < 20) throw new Error(`only ${charges.length} rows of charges: the page layout may have changed`);
-  console.log(`${charges.length} rows of on-street charges.`);
   await saveList(OUT, { borough: 'Royal Borough of Kingston upon Thames', source: HOURS_PAGE, streets: addCharges(buildStreets(pages), charges) });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error(`Kingston zone list not updated: ${err.message}`);
+    await keepNewest('kingston', OUT);
     process.exit(1);
   });
 }

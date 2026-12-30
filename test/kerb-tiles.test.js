@@ -286,18 +286,22 @@ test('City of London restrictions, by map layer', async () => {
   assert.equal(at({ PRESCRIBED_HOURS: 'At any time' }, 72), 'Blue Badge holders only');
 });
 
-test("a council whose server is down keeps its last published lines and bays", async () => {
-  const mine = { t: 'havering', y: 'No waiting', r: 'No waiting Mon-Sat 8am-6.30pm', g: [[[51.575, 0.183], [51.576, 0.184]]] };
-  const other = { ...mine, t: 'redbridge' };
+test("the published tiles give back each council's lines and bays", async () => {
+  // The first crosses a tile's edge, so it's in two of them.
+  const mine = { t: 'havering', y: 'No waiting', r: 'No waiting Mon-Sat 8am-6.30pm', g: [[[51.575, 0.183], [51.576, 0.223]]] };
+  const other = { ...mine, t: 'redbridge', g: [[[51.575, 0.083], [51.576, 0.084]]] };
   const tiles = buildKerbTiles([mine, other]);
-  const index = { updated: '2026-12-14', sources: { havering: '2026-12-07' }, step: STEP, bbox: [51, 0, 52, 1], tiles: [...tiles.keys()] };
-  const fetchImpl = async (url) => {
-    const name = /([^/]+)\.json/.exec(url)[1];
-    return { ok: true, json: async () => (name === 'index' ? index : JSON.parse(JSON.stringify(tileFile(tiles.get(name))))) };
+  assert.ok(tiles.size > 2);
+  const index = { updated: '2026-12-14', sources: { havering: '2026-12-07', redbridge: '2026-12-14' }, step: STEP, tiles: [...tiles.keys()] };
+  const read = (changes) => async (path) => {
+    const name = /([^/]+)\.json/.exec(path)[1];
+    return JSON.stringify(name === 'index' ? { ...index, ...changes } : tileFile(tiles.get(name)));
   };
-  const base = 'https://site.test/data/kerb/';
-  assert.deepEqual(await KERB.lastCopy('havering', { base, fetchImpl }), { elements: [{ t: mine.t, y: mine.y, r: mine.r, g: mine.g }], date: '2026-12-07' });
-  // Never published, or not a council with tiles: nothing to keep.
-  assert.equal(await KERB.lastCopy('redbridge', { base, fetchImpl }), null);
-  assert.equal(await KERB.lastCopy('zone maps', { base, fetchImpl }), null);
+  const published = await KERB.publishedKerb(read());
+  assert.deepEqual(await published.council('havering'), [{ t: mine.t, y: mine.y, r: mine.r, g: mine.g }]);
+  assert.equal((await published.council('redbridge')).length, 1);
+  assert.deepEqual(await published.council('harrow'), []);
+  assert.equal(published.sources.havering, '2026-12-07');
+  // Tiles in another shape aren't used.
+  assert.equal(await KERB.publishedKerb(read({ format: 99 })), null);
 });

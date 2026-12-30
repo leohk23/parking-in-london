@@ -31,6 +31,8 @@ test("it says when a council's lines and bays weren't in the latest copy", () =>
   const sources = Object.fromEntries(KERB_LAYERS.filter((l) => l.tiled).map((l) => [l.id, '2026-12-28']));
   assert.doesNotMatch(coverageHtml({ updated: '2026-12-28', sources }), /cov-late/);
   assert.match(coverageHtml({ updated: '2026-12-28', sources: { ...sources, havering: '2026-12-07' } }), /Lines and bays last copied 2026-12-07/);
+  // Havering copied again by itself on the Wednesday: the others aren't late.
+  assert.doesNotMatch(coverageHtml({ updated: '2026-12-30', sources: { ...sources, havering: '2026-12-30' } }), /cov-late/);
   const { havering, ...without } = sources;
   assert.match(coverageHtml({ updated: '2026-12-28', sources: without }), /Lines and bays are missing for now/);
 });
