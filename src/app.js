@@ -19,6 +19,7 @@ import { loadStreetLists, streetListOptions, outsideStreetLists, streetListsCove
 import { evaluateOption, STATUS_RANK, STATUS_LABELS } from './evaluate.js';
 import { londonClock, isBankHoliday } from './schedule.js';
 import { bboxAround, distanceToOption } from './geo.js';
+import { attachResizer } from './resizer.js';
 
 const $ = (sel) => document.querySelector(sel);
 const SOURCE_LABELS = {
@@ -120,6 +121,7 @@ const AboutControl = L.Control.extend({
 new AboutControl().addTo(map);
 syncFullscreen();
 document.addEventListener('fullscreenchange', syncFullscreen);
+attachResizer($('#resizer'), { layout: $('.layout'), mapEl: $('#map'), onResize: () => map.invalidateSize({ animate: false }) });
 document.addEventListener('keydown', (e) => e.key === 'Escape' && document.body.classList.contains('map-full') && setWindowFill(false));
 
 function isFullscreen() {

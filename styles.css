@@ -413,15 +413,62 @@ button.busy::after,
 .layout {
   flex: 1;
   display: grid;
-  grid-template-rows: minmax(260px, 42vh) auto;
+  /* --map-h is set by dragging the handle between map and list (src/resizer.js). */
+  grid-template-rows: var(--map-h, minmax(260px, 42vh)) auto auto;
   min-height: 0;
 }
 
 #map {
   /* Set here so Leaflet doesn't add an inline position that would block full screen. */
   position: relative;
-  min-height: 260px;
+  min-height: 160px;
   background: var(--border);
+}
+
+/* The handle between map and list: a bar with a grip, to drag. */
+.resizer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.resizer .grip {
+  width: 44px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--muted);
+  opacity: 0.55;
+}
+
+.resizer:hover .grip,
+.resizer.dragging .grip,
+.resizer:focus-visible .grip {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* While dragging, the map and list don't take the pointer or select text. */
+body.resizing {
+  user-select: none;
+}
+
+body.resizing #map {
+  pointer-events: none;
+}
+
+body.map-full .resizer {
+  display: none;
 }
 
 .results {
@@ -439,13 +486,22 @@ button.busy::after,
   }
   .layout {
     grid-template-rows: none;
-    grid-template-columns: minmax(0, 1fr) 420px;
+    grid-template-columns: minmax(0, 1fr) auto var(--list-w, 420px);
   }
   #map {
     height: 100%;
   }
-  .results {
+  .resizer {
+    width: 12px;
+    height: auto;
+    cursor: col-resize;
+    border-bottom: 0;
     border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+  .resizer .grip {
+    width: 4px;
+    height: 44px;
   }
 }
 
