@@ -285,3 +285,19 @@ test('City of London restrictions, by map layer', async () => {
   assert.equal(at({ PRESCRIBED_HOURS: '7 a.m. - 7 p.m. Mon-Fri 7 a.m. - 11 a.m. Sat except Christmas Day' }, 70), 'Taxis only until 19:00, then free');
   assert.equal(at({ PRESCRIBED_HOURS: 'At any time' }, 72), 'Blue Badge holders only');
 });
+
+test("a council whose server is down keeps its last published lines and bays", async () => {
+  const mine = { t: 'havering', y: 'No waiting', r: 'No waiting Mon-Sat 8am-6.30pm', g: [[[51.575, 0.183], [51.576, 0.184]]] };
+  const other = { ...mine, t: 'redbridge' };
+  const tiles = buildKerbTiles([mine, other]);
+  const index = { updated: '2026-12-14', sources: { havering: '2026-12-07' }, step: STEP, bbox: [51, 0, 52, 1], tiles: [...tiles.keys()] };
+  const fetchImpl = async (url) => {
+    const name = /([^/]+)\.json/.exec(url)[1];
+    return { ok: true, json: async () => (name === 'index' ? index : JSON.parse(JSON.stringify(tileFile(tiles.get(name))))) };
+  };
+  const base = 'https://site.test/data/kerb/';
+  assert.deepEqual(await KERB.lastCopy('havering', { base, fetchImpl }), { elements: [{ t: mine.t, y: mine.y, r: mine.r, g: mine.g }], date: '2026-12-07' });
+  // Never published, or not a council with tiles: nothing to keep.
+  assert.equal(await KERB.lastCopy('redbridge', { base, fetchImpl }), null);
+  assert.equal(await KERB.lastCopy('zone maps', { base, fetchImpl }), null);
+});

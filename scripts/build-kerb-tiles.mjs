@@ -5,8 +5,8 @@
 //   node scripts/build-kerb-tiles.mjs data
 //
 // writes data/kerb/ (tiles, like data/osm/) and refreshes the zone maps in
-// data/zones/. A council whose server is down is left out of the tiles for the
-// week, and keeps its committed zone map.
+// data/zones/. A council whose server is down keeps the lines and bays already
+// on the site, with the date they were copied, and its committed zone map.
 //
 // Sources: councils' TraffWeb traffic order maps (GML in British National
 // Grid), Harrow's ArcGIS map server, Havering's StatMap TRO map and Southwark's
@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 import { osgbToWgs84 } from '../src/osgb.js';
 import { STEP, tileKey } from './build-osm-tiles.mjs';
 import { parseSchedule } from '../src/schedule.js';
+import { KERB_LAYERS, decodeTile } from '../src/sources/kerbside.js';
+import { loadTiles } from '../src/sources/tiles.js';
 
 const TRAFFWEB = 'https://mapserver.traffweb.app/cgi-bin';
 const HARROW = 'https://mapping.harrow.gov.uk/server/rest/services/Public/Transport_and_Streets_2/MapServer';
@@ -196,11 +198,11 @@ function shape(geometry) {
   }
 }
 
-// Havering's traffic orders are on its StatMap TRO map (havering.statmap.co.uk/tro),
+// Havering's traffic orders are on its StatMap TRO map (havering-streets.statmap.co.uk/tro),
 // which wants a session: log in as its public user, open the map, then ask for
 // the restrictions in force in boxes covering the borough. Only that read-only
 // function is called.
-const HAVERING_TRO = 'https://havering.statmap.co.uk/tro/SMJobs.svc/Earthlight/';
+const HAVERING_TRO = 'https://havering-streets.statmap.co.uk/tro/SMJobs.svc/Earthlight/';
 // The borough in British National Grid, and the size of each box asked for.
 const HAVERING_GRID = { x: [548000, 562000], y: [178400, 195000], step: 3500 };
 
@@ -780,6 +782,22 @@ export function buildKerbTiles(elements) {
   return tiles;
 }
 
+// The tiles as last published, for councils whose server is down today.
+const PUBLISHED = 'https://leohk23.github.io/parking-in-london/data/kerb/';
+
+/** A council's lines and bays from the published tiles: { elements, date }, or null when it has none there. */
+export async function lastCopy(id, { base = PUBLISHED, fetchImpl = fetch } = {}) {
+  const layer = KERB_LAYERS.find((l) => l.id === id && l.tiled);
+  if (!layer) return null;
+  const res = await fetchImpl(`${base}index.json`);
+  if (!res.ok) return null;
+  const date = (await res.json()).sources?.[id];
+  if (!date) return null;
+  const { elements } = await loadTiles(layer.bbox, { base, fetchImpl, name: 'kerbside', decode: decodeTile });
+  const own = elements.filter((el) => el.t === id).map(({ i, ...el }) => el);
+  return own.length ? { elements: own, date } : null;
+}
+
 async function main(dataDir) {
   await mkdir(`${dataDir}/zones`, { recursive: true });
   const date = new Date().toISOString().slice(0, 10);
@@ -794,7 +812,12 @@ async function main(dataDir) {
       sources[id] = date;
     } catch (err) {
       failures++;
-      console.log(`::warning::${id} kerbside map not copied: ${err.message}`);
+      const kept = await lastCopy(id).catch(() => null);
+      if (kept) {
+        elements.push(...kept.elements);
+        sources[id] = kept.date;
+      }
+      console.log(`::warning::${id} kerbside map not copied: ${err.message}${kept ? `; kept the ${kept.elements.length} from ${kept.date}` : ''}`);
     }
   };
 
@@ -872,7 +895,7 @@ async function main(dataDir) {
   }
   const index = { updated: date, sources, step: STEP, bbox: [south, west, north, east], tiles: [...tiles.keys()].sort() };
   await writeFile(`${outDir}/index.json`, JSON.stringify(index));
-  console.log(`${elements.length} restrictions → ${tiles.size} tiles, ${(bytes / 1e6).toFixed(1)} MB.${failures ? ` ${failures} council(s) missing.` : ''}`);
+  console.log(`${elements.length} restrictions → ${tiles.size} tiles, ${(bytes / 1e6).toFixed(1)} MB.${failures ? ` ${failures} council(s) not refreshed.` : ''}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

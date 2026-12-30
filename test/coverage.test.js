@@ -26,3 +26,11 @@ test('it says what the sources actually cover', () => {
   assert.deepEqual(listed('zones', ZONE_LAYERS), []);
   assert.deepEqual(listed('streets', STREET_LISTS), []);
 });
+
+test("it says when a council's lines and bays weren't in the latest copy", () => {
+  const sources = Object.fromEntries(KERB_LAYERS.filter((l) => l.tiled).map((l) => [l.id, '2026-12-28']));
+  assert.doesNotMatch(coverageHtml({ updated: '2026-12-28', sources }), /cov-late/);
+  assert.match(coverageHtml({ updated: '2026-12-28', sources: { ...sources, havering: '2026-12-07' } }), /Lines and bays last copied 2026-12-07/);
+  const { havering, ...without } = sources;
+  assert.match(coverageHtml({ updated: '2026-12-28', sources: without }), /Lines and bays are missing for now/);
+});
