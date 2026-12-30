@@ -5,7 +5,8 @@
 //   node scripts/build-kerb-tiles.mjs data
 //
 // writes data/kerb/ (tiles, like data/osm/) and refreshes the zone maps in
-// data/zones/. A council whose server is down keeps the lines and bays already
+// data/zones/. Copies already on the site and under a week old are published
+// again instead (see published.mjs). A council whose server is down keeps the lines and bays already
 // on the site, with the date they were copied, and its committed zone map.
 //
 // Sources: councils' TraffWeb traffic order maps (GML in British National
@@ -17,8 +18,9 @@ import { fileURLToPath } from 'node:url';
 import { osgbToWgs84 } from '../src/osgb.js';
 import { STEP, tileKey } from './build-osm-tiles.mjs';
 import { parseSchedule } from '../src/schedule.js';
-import { KERB_LAYERS, decodeTile } from '../src/sources/kerbside.js';
-import { loadTiles } from '../src/sources/tiles.js';
+import { decodeTile } from '../src/sources/kerbside.js';
+import { refused } from './council-pages.mjs';
+import { copyTiles, publishedFiles, reusable } from './published.mjs';
 
 const TRAFFWEB = 'https://mapserver.traffweb.app/cgi-bin';
 const HARROW = 'https://mapping.harrow.gov.uk/server/rest/services/Public/Transport_and_Streets_2/MapServer';
@@ -147,10 +149,10 @@ async function get(url, { tries = 3, as = 'text' } = {}) {
   for (let i = 1; ; i++) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': 'parking-in-london (github.com/leohk23/parking-in-london)' }, signal: AbortSignal.timeout(300_000) });
-      if (!res.ok) throw new Error(`${res.status} from ${url.slice(0, 80)}`);
+      if (!res.ok) throw Object.assign(new Error(`${res.status} from ${url.slice(0, 80)}`), { refused: refused(res.status) });
       return as === 'json' ? await res.json() : await res.text();
     } catch (err) {
-      if (i >= tries) throw err;
+      if (i >= tries || err.refused) throw err;
       await new Promise((r) => setTimeout(r, 5000 * i));
     }
   }
@@ -782,20 +784,32 @@ export function buildKerbTiles(elements) {
   return tiles;
 }
 
-// The tiles as last published, for councils whose server is down today.
-const PUBLISHED = 'https://leohk23.github.io/parking-in-london/data/kerb/';
+// The shape of the tile files: raise it when tileFile changes, so tiles published
+// in the old shape aren't used again.
+const FORMAT = 1;
+// The zone maps each source also writes, in data/zones/.
+const ZONE_MAPS = {
+  enfield: ['enfield'],
+  bexley: ['bexley'],
+  harrow: ['harrow'],
+  'zone maps': ['islington', 'lewisham', 'haringey', 'brent', 'greenwich', 'southwark'],
+};
 
-/** A council's lines and bays from the published tiles: { elements, date }, or null when it has none there. */
-export async function lastCopy(id, { base = PUBLISHED, fetchImpl = fetch } = {}) {
-  const layer = KERB_LAYERS.find((l) => l.id === id && l.tiled);
-  if (!layer) return null;
-  const res = await fetchImpl(`${base}index.json`);
-  if (!res.ok) return null;
-  const date = (await res.json()).sources?.[id];
-  if (!date) return null;
-  const { elements } = await loadTiles(layer.bbox, { base, fetchImpl, name: 'kerbside', decode: decodeTile });
-  const own = elements.filter((el) => el.t === id).map(({ i, ...el }) => el);
-  return own.length ? { elements: own, date } : null;
+/** The tiles as last published: { sources: when each was copied, council: its lines and bays }, or null. */
+export async function publishedKerb(read) {
+  const body = await read('kerb/index.json');
+  const index = JSON.parse(body);
+  if ((index.format ?? FORMAT) !== FORMAT) return null;
+  let all;
+  const councils = async () => {
+    // One that crosses a tile's edge is in both tiles, with the same number.
+    const seen = new Map();
+    for (const tile of await Promise.all(index.tiles.map((key) => read(`kerb/${key}.json`)))) {
+      for (const { i, ...el } of decodeTile(JSON.parse(tile))) seen.set(i, el);
+    }
+    return Map.groupBy([...seen].sort(([a], [b]) => a - b).map(([, el]) => el), (el) => el.t);
+  };
+  return { body, sources: index.sources ?? {}, council: async (id) => (await (all ??= councils())).get(id) ?? [] };
 }
 
 async function main(dataDir) {
@@ -804,7 +818,40 @@ async function main(dataDir) {
   const elements = [];
   const sources = {};
   let failures = 0;
+  const read = publishedFiles();
+  const published = await publishedKerb(read).catch((err) => console.log(`No published copy to use: ${err.message}`));
+  const again = (id) => !reusable(id, published?.sources[id]);
+  const keepZones = async (id) => {
+    for (const zone of ZONE_MAPS[id] ?? []) await writeFile(`${dataDir}/zones/${zone}.json`, await read(`zones/${zone}.json`));
+  };
+
+  const ids = [...TRAFFWEB_SOURCES.map((s) => s.id), 'havering', 'southwark', 'harrow', 'zone maps'];
+  if (published && !ids.some(again)) {
+    // Nothing is due: the same files again, which phones already have saved.
+    try {
+      await Promise.all(ids.map(keepZones));
+      const n = await copyTiles('kerb', `${dataDir}/kerb`, { read, index: published.body });
+      return console.log(`All ${n} tiles from the published copy.`);
+    } catch (err) {
+      console.log(`::warning::The published copy can't be read, so councils are asked again: ${err.message}`);
+    }
+  }
+
+  /** The published lines and bays of a council, and its zone map; false when there are none. */
+  const keep = async (id) => {
+    if (!published?.sources[id]) return false;
+    const own = id === 'zone maps' ? [] : await published.council(id);
+    if (!own.length && id !== 'zone maps') return false;
+    await keepZones(id);
+    elements.push(...own);
+    sources[id] = published.sources[id];
+    return own.length || 'zones';
+  };
   const run = async (id, job) => {
+    if (!again(id)) {
+      const kept = await keep(id).catch(() => false);
+      if (kept) return console.log(`${id}: ${kept}, already published on ${sources[id]}`);
+    }
     try {
       const started = Date.now();
       const found = await job();
@@ -812,12 +859,8 @@ async function main(dataDir) {
       sources[id] = date;
     } catch (err) {
       failures++;
-      const kept = await lastCopy(id).catch(() => null);
-      if (kept) {
-        elements.push(...kept.elements);
-        sources[id] = kept.date;
-      }
-      console.log(`::warning::${id} kerbside map not copied: ${err.message}${kept ? `; kept the ${kept.elements.length} from ${kept.date}` : ''}`);
+      const kept = await keep(id).catch(() => false);
+      console.log(`::warning::${id} kerbside map not copied: ${err.message}${kept ? `; kept the ${kept} from ${sources[id]}` : ''}`);
     }
   };
 
@@ -865,12 +908,15 @@ async function main(dataDir) {
     let found = 0;
     for (const [id, load] of [['islington', islingtonZones], ['lewisham', lewishamZones], ['haringey', haringeyZones], ['brent', brentZones], ['greenwich', greenwichZones], ['southwark', southwarkZones]]) {
       try {
+        // Its site refuses GitHub's servers: the copy in the repo is refreshed by running this elsewhere.
+        if (id === 'greenwich' && process.env.GITHUB_ACTIONS) continue;
         const z = await load();
         if (z.features.length < 20) throw new Error(`only ${z.features.length} zones`);
         await writeFile(`${dataDir}/zones/${id}.json`, JSON.stringify(z));
         found += z.features.length;
       } catch (err) {
         console.log(`::warning::${id} zone map not copied: ${err.message}`);
+        await read(`zones/${id}.json`).then((body) => writeFile(`${dataDir}/zones/${id}.json`, body), () => {});
       }
     }
     return found;
@@ -893,7 +939,8 @@ async function main(dataDir) {
     west = Math.min(west, b * STEP[1]);
     east = Math.max(east, (b + 1) * STEP[1]);
   }
-  const index = { updated: date, sources, step: STEP, bbox: [south, west, north, east], tiles: [...tiles.keys()].sort() };
+  // `updated` is the latest copy among them; `build` tells these files from another day's with the same date.
+  const index = { updated: Object.values(sources).sort().at(-1), build: Date.now().toString(36), format: FORMAT, sources, step: STEP, bbox: [south, west, north, east], tiles: [...tiles.keys()].sort() };
   await writeFile(`${outDir}/index.json`, JSON.stringify(index));
   console.log(`${elements.length} restrictions → ${tiles.size} tiles, ${(bytes / 1e6).toFixed(1)} MB.${failures ? ` ${failures} council(s) not refreshed.` : ''}`);
 }

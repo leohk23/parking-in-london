@@ -8,7 +8,7 @@ import { KERB_LAYERS } from './sources/kerbside.js';
 
 // How each kind of data is kept up to date.
 const LIVE = 'Live from the council when you search';
-const COPIED = 'Copied at each update and every Monday';
+const COPIED = 'Copied every Monday';
 const MONTHLY = 'Copied monthly';
 
 /** [borough, kinds of data, where from, how it's kept up to date]; no kinds where nothing is covered yet. */
@@ -23,7 +23,7 @@ export const COVERAGE = [
   ['Croydon', ['kerb'], 'TraffWeb traffic orders', COPIED],
   ['Ealing', ['streets'], "The council's 61 zone pages", COPIED],
   ['Enfield', ['kerb', 'zones'], 'TraffWeb traffic orders', COPIED],
-  ['Greenwich', ['kerb', 'zones'], "TraffWeb; zones from the council's map, hours from its zone directory", COPIED],
+  ['Greenwich', ['kerb', 'zones'], "Lines and bays from TraffWeb, copied every Monday; zones from a saved copy of the council's map", 'Zones last checked 30 December 2026'],
   ['Hackney', ['zones', 'kerb'], "Zones from the council's map (live); lines and bays from TraffWeb", COPIED],
   ['Hammersmith & Fulham', ['zones', 'kerb'], "Zones from the council's map (live); lines and bays from TraffWeb", COPIED],
   ['Haringey', ['zones'], "The council's zone map", COPIED],
@@ -64,11 +64,16 @@ export const KINDS = {
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-/** A line for a council whose lines and bays weren't in the latest copy, because its server was down. */
+/**
+ * A line for a council whose lines and bays are a week or more behind the
+ * others', because its server was down on Monday. Less than that is one copied
+ * again by itself since.
+ */
 function late(name, updated, sources) {
   const layer = KERB_LAYERS.find((l) => l.tiled && l.borough === name);
-  if (!layer || !updated || !sources || sources[layer.id] === updated) return '';
+  if (!layer || !updated || !sources) return '';
   const date = sources[layer.id];
+  if (date && new Date(updated) - new Date(date) < 7 * 24 * 3600 * 1000) return '';
   return `<div class="cov-late">${date ? `Lines and bays last copied ${esc(date)}: the council's server hasn't answered since.` : "Lines and bays are missing for now: the council's server isn't answering."}</div>`;
 }
 

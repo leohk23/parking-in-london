@@ -21,14 +21,17 @@ export function decode(s) {
 
 export const text = (html) => decode(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 
+/** Forbidden, or not there: asking again won't help, and could look like an attack. */
+export const refused = (status) => status >= 400 && status < 500 && status !== 408 && status !== 429;
+
 export async function get(url, as = 'text') {
   for (let attempt = 1; ; attempt++) {
     try {
       const res = await fetch(url, { headers: HEADERS });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { refused: refused(res.status) });
       return await res[as]();
     } catch (err) {
-      if (attempt === 3) throw new Error(`${url}: ${err.message}`);
+      if (attempt === 3 || err.refused) throw new Error(`${url}: ${err.message}`);
       await new Promise((r) => setTimeout(r, 2000 * attempt));
     }
   }

@@ -8,6 +8,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { get, text, saveList } from './council-pages.mjs';
+import { keepNewest, reuseList } from './published.mjs';
 
 const FINDER = 'https://www.wandsworth.gov.uk/parking/parking-zones/cpz-street-finder-staff-version/';
 const OUT = new URL('../data/wandsworth.json', import.meta.url);
@@ -100,6 +101,7 @@ export function groupStreets(entries) {
 }
 
 async function main() {
+  if (await reuseList('wandsworth', OUT)) return;
   const entries = [];
   for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
     entries.push(...parseFinder(await get(`${FINDER}?streetletter=${letter}`)));
@@ -110,8 +112,9 @@ async function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error(`Wandsworth street finder not updated: ${err.message}`);
+    await keepNewest('wandsworth', OUT);
     process.exit(1);
   });
 }
